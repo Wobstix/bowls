@@ -42,6 +42,21 @@
     }
     // Score table
     const ty = by + bh + 3, rh = c.rounds === 2 ? (rows > 3 ? 7.3 : 8) : 9;
+    if (c.skins) {
+      // One column per skin: the skip writes the running score (e.g. 7-5) at the end of each skin.
+      const n = c.skins.plan.length, lw = 13, pw = 14, sw = Math.max(5.5, (right - left - lw - pw) / n), tw = lw + sw * n + pw;
+      const rowLabels = c.rounds === 2 ? ['Rnd 1', 'Rnd 2', 'Total'] : ['Rnd 1'], th = rh * (rowLabels.length + 1);
+      if (c.rounds === 2) ops.push({ t: 'rect', x: left + lw, y: ty + rh * 3, w: sw * n, h: rh, lw: 0.01, fill: '#e6e6e6' });
+      R(left, ty, tw, th, 0.3);
+      let x = left + lw;
+      c.skins.plan.forEach((p, i) => { L(x, ty, x, ty + th - (c.rounds === 2 ? rh : 0), 0.25);
+        T(x + sw / 2, ty + rh * 0.45, 'S' + (i + 1), sw < 8 ? 7 : 8.5, { bold: true, align: 'center' });
+        T(x + sw / 2, ty + rh - 1.2, p.from === p.to ? String(p.from) : p.from + '-' + p.to, sw < 8 ? 5.5 : 6.5, { align: 'center', color: '#444444' }); x += sw; });
+      L(x, ty, x, ty + th, 0.35); T(x + pw / 2, ty + rh - 2.3, 'Points', 8.5, { bold: true, align: 'center' });
+      rowLabels.forEach((lbl, i) => { const y = ty + rh * (i + 1); L(left, y, left + tw, y, i === 0 ? 0.35 : 0.25); T(left + 1.5, y + rh - 2.3, lbl, 9); });
+      T(left, ty + th + 3.2, 'Write the running score at the end of each skin.', 6.5, { color: '#444444' });
+      return ops;
+    }
     const heads = c.showPoints ? ['', 'For', 'Against', 'Score', '+', 'Total'] : ['', 'For', 'Against', 'Score', 'Total'];
     const widths = c.showPoints ? [15, 15, 16, 15, 9, 21] : [16, 18, 19, 18, 20];
     const rowLabels = c.rounds === 2 ? ['Rnd 1', 'Rnd 2', 'Total'] : ['Rnd 1'];
@@ -63,7 +78,7 @@
     return ops.map(o => {
       if (o.t === 'text') return `<text x="${(ox + o.x).toFixed(2)}" y="${(oy + o.y).toFixed(2)}" font-size="${(o.size * PT).toFixed(2)}" font-family="Helvetica, Arial, sans-serif" ${o.bold ? 'font-weight="700"' : ''} fill="${o.color}" text-anchor="${o.align === 'center' ? 'middle' : o.align === 'right' ? 'end' : 'start'}">${esc(o.s)}</text>`;
       if (o.t === 'line') return `<line x1="${(ox + o.x1).toFixed(2)}" y1="${(oy + o.y1).toFixed(2)}" x2="${(ox + o.x2).toFixed(2)}" y2="${(oy + o.y2).toFixed(2)}" stroke="${o.color}" stroke-width="${o.w}"/>`;
-      return `<rect x="${(ox + o.x).toFixed(2)}" y="${(oy + o.y).toFixed(2)}" width="${o.w.toFixed(2)}" height="${o.h.toFixed(2)}" fill="none" stroke="#000" stroke-width="${o.lw}"/>`;
+      return `<rect x="${(ox + o.x).toFixed(2)}" y="${(oy + o.y).toFixed(2)}" width="${o.w.toFixed(2)}" height="${o.h.toFixed(2)}" fill="${o.fill || 'none'}" stroke="${o.fill ? 'none' : '#000'}" stroke-width="${o.lw}"/>`;
     }).join('');
   }
   function sheetSvg(sheet) {
@@ -87,6 +102,7 @@
         cardOps(c).forEach(o => {
           if (o.t === 'text') { doc.setFont('helvetica', o.bold ? 'bold' : 'normal'); doc.setFontSize(o.size); doc.setTextColor(...hex(o.color)); doc.text(o.s, s.x + o.x, s.y + o.y, { align: o.align }); }
           else if (o.t === 'line') { doc.setLineWidth(o.w); doc.setDrawColor(...hex(o.color)); doc.line(s.x + o.x1, s.y + o.y1, s.x + o.x2, s.y + o.y2); }
+          else if (o.fill) { doc.setFillColor(...hex(o.fill)); doc.rect(s.x + o.x, s.y + o.y, o.w, o.h, 'F'); }
           else { doc.setLineWidth(o.lw); doc.setDrawColor(0, 0, 0); doc.rect(s.x + o.x, s.y + o.y, o.w, o.h); }
         });
       });

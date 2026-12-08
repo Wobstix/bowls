@@ -274,37 +274,80 @@
     return { rows, prizes, clash };
   }
 
+  // ---------- Skins (sets) ----------
+  // A game of `ends` ends is split into skins of `perSkin` ends; whatever is left over forms a last, shorter skin.
+  // The side with more shots within a skin gets that skin's points; a level skin (including 0-0) is shared.
+  // Points = skin points + win points. Shots are not added; they decide ties through the difference.
+  function skinPlan(ends, perSkin) {
+    ends = Math.max(1, ends | 0); perSkin = Math.max(1, Math.min(ends, perSkin | 0));
+    const plan = []; for (let start = 1; start <= ends; start += perSkin) plan.push({ from: start, to: Math.min(ends, start + perSkin - 1) });
+    return plan;
+  }
+  function skinConfig(s) {
+    if (!s || !s.skins) return null;
+    const plan = skinPlan(s.ends, s.skinEnds), uneven = s.ends % Math.min(s.ends, s.skinEnds) !== 0;
+    return { plan, uneven, values: plan.map((_, i) => uneven && i === plan.length - 1 ? +s.lastSkinPts || 0 : +s.skinPts || 0) };
+  }
+  // e.sk = running score at the end of each skin, as written down the card: [{f, a}, ...]
+  function skinShots(e, sc) {
+    if (!e || !e.sk) return null;
+    const out = []; let pf = 0, pa = 0;
+    for (let i = 0; i < sc.plan.length; i++) {
+      const x = e.sk[i]; if (!x || !okNum(x.f) || !okNum(x.a) || x.f < pf || x.a < pa) return null;
+      out.push({ f: x.f - pf, a: x.a - pa }); pf = x.f; pa = x.a;
+    }
+    return out;
+  }
+  // First skin whose running score is lower than the one before it (a writing or typing mistake), or -1.
+  function skinDrop(e, sc) {
+    if (!e || !e.sk) return -1; let pf = 0, pa = 0;
+    for (let i = 0; i < sc.plan.length; i++) { const x = e.sk[i]; if (!x || !okNum(x.f) || !okNum(x.a)) return -1; if (x.f < pf || x.a < pa) return i; pf = x.f; pa = x.a; }
+    return -1;
+  }
+  function skinPoints(e, sc) {
+    const sh = skinShots(e, sc); if (!sh) return null;
+    return sh.map((x, i) => x.f > x.a ? sc.values[i] : x.f === x.a ? sc.values[i] / 2 : 0);
+  }
+
   // ---------- Card-by-card entry ----------
   // scores[teamId] = [ {f, a}, {f, a} ]  (game 1, game 2) typed straight off each team's card.
+  // With skins each game also holds sk (running score at the end of each skin); f and a are the final score.
   const okNum = v => Number.isInteger(v) && v >= 0;
-  const gameDone = e => !!e && okNum(e.f) && okNum(e.a);
-  function cardLine(team, e, winPoints) {
-    const wp = winPoints || 0, won = e.f > e.a, drawn = e.f === e.a, pts = drawn ? wp / 2 : won ? wp : 0;
-    return { team, for: e.f, against: e.a, score: e.f - e.a, points: pts, total: e.f - e.a + pts, won, drawn };
+  const gameDone = (e, sc) => sc ? !!skinShots(e, sc) : !!e && okNum(e.f) && okNum(e.a);
+  function finalOf(e, sc) { if (!sc) return e; const x = e.sk[sc.plan.length - 1]; return { f: x.f, a: x.a }; }
+  function cardLine(team, e, winPoints, sc) {
+    const fin = finalOf(e, sc), wp = winPoints || 0, won = fin.f > fin.a, drawn = fin.f === fin.a;
+    const winPts = drawn ? wp / 2 : won ? wp : 0, sp = sc ? skinPoints(e, sc) : null, skinPts = sp ? sp.reduce((x, y) => x + y, 0) : 0;
+    const pts = winPts + skinPts;
+    return { team, for: fin.f, against: fin.a, score: fin.f - fin.a, points: pts, winPoints: winPts, skinPoints: skinPts, skins: sp, total: fin.f - fin.a + pts, won, drawn };
   }
   function standingsFromCards(teams, scores, rounds, winPoints, opts) {
+    opts = opts || {}; const sc = opts.skins || null;
     const rs = [];
     for (let g = 0; g < rounds; g++) {
       const obj = {};
-      teams.forEach(t => { const e = (scores[t.id] || [])[g]; if (gameDone(e)) obj[t.id] = { lines: [cardLine(t.id, e, winPoints)] }; });
+      teams.forEach(t => { const e = (scores[t.id] || [])[g]; if (gameDone(e, sc)) obj[t.id] = { lines: [cardLine(t.id, e, winPoints, sc)] }; });
       rs.push(obj);
     }
     return standings(teams, rs, opts);
   }
-  function cardsEntered(teams, scores, rounds) {
-    return teams.filter(t => { for (let g = 0; g < rounds; g++) if (!gameDone((scores[t.id] || [])[g])) return false; return true; }).length;
+  function cardsEntered(teams, scores, rounds, sc) {
+    return teams.filter(t => { for (let g = 0; g < rounds; g++) if (!gameDone((scores[t.id] || [])[g], sc)) return false; return true; }).length;
   }
   // Warnings when the two cards of a match disagree. Game 1 opponents come from the draw.
   // Game 2 opponents are only certain when neither game-1 rink feeding that rink was level.
-  function checkCards(round1, table, scores) {
-    const warn = [], g = (id, k) => (scores[id] || [])[k];
-    const mirror = (x, y, k) => { const ex = g(x, k), ey = g(y, k); return !(gameDone(ex) && gameDone(ey)) || (ex.f === ey.a && ex.a === ey.f); };
+  function checkCards(round1, table, scores, sc) {
+    const warn = [], g0 = (id, k) => (scores[id] || [])[k];
+    const g = (id, k) => { const e = g0(id, k); return gameDone(e, sc) ? finalOf(e, sc) : null; };
+    const mirror = (x, y, k) => { const ex = g0(x, k), ey = g0(y, k); if (!(gameDone(ex, sc) && gameDone(ey, sc))) return true;
+      if (!sc) return ex.f === ey.a && ex.a === ey.f;
+      return sc.plan.every((_, i) => ex.sk[i].f === ey.sk[i].a && ex.sk[i].a === ey.sk[i].f); };
     const fed = {}; let g1ok = {};
     round1.forEach(m => {
       const [x, y] = m.teams;
       if (!mirror(x, y, 0)) warn.push({ game: 1, rink: m.rink, teams: [x, y] });
       const ex = g(x, 0), ey = g(y, 0);
-      g1ok[m.rink] = gameDone(ex) && gameDone(ey) && mirror(x, y, 0) && ex.f !== ex.a;
+      g1ok[m.rink] = !!ex && !!ey && mirror(x, y, 0) && ex.f !== ex.a;
       if (table && g1ok[m.rink]) {
         const w = ex.f > ex.a ? x : y, l = w === x ? y : x;
         (fed[table[m.rink].winnersTo] = fed[table[m.rink].winnersTo] || []).push(w);
@@ -322,7 +365,7 @@
       const t = teams.find(x => x.id === id);
       cards.push({ title: comp.name, team: id, names: t.name || '', positions: FORMATS[comp.format].positions,
                    start: m.rink, losersTo: table ? table[m.rink].losersTo : '', winnersTo: table ? table[m.rink].winnersTo : '',
-                   rounds: comp.rounds, showPoints: !!comp.bonusOn });
+                   rounds: comp.rounds, showPoints: !!comp.bonusOn, skins: skinConfig(comp) });
     }));
     return cards.sort((a, b) => a.team.length - b.team.length || (a.team < b.team ? -1 : 1));
   }
@@ -426,7 +469,7 @@
   }
 
   // ---------- Remembered settings per format ----------
-  const STARTING = { mode: 'tabsin', rounds: 2, ends: 10, bonusOn: true, bonus: 2, booby: true, draw: 'random' };
+  const STARTING = { mode: 'tabsin', rounds: 2, ends: 10, bonusOn: true, bonus: 2, booby: true, draw: 'random', skins: false, skinEnds: 3, skinPts: 2, lastSkinPts: 1 };
   function newCompetitionSettings(memory) {
     memory = memory || {};
     const format = memory.lastFormat || 'trips';
@@ -442,7 +485,7 @@
 
   const api = { FORMATS, GROUPS, POS_X, posCost, makeRng, shuffle, teamLetter, sortRinks, greenOf,
     tabsInCount, checkEntries, solveGroupPositions, formTabsInTeams, drawRound1, round2Table,
-    scoreMatch, round2Matches, standings, standingsFromCards, cardsEntered, checkCards, gameDone, skipCards, STARTING, newCompetitionSettings, switchFormat, rememberSettings,
+    scoreMatch, round2Matches, standings, standingsFromCards, cardsEntered, checkCards, gameDone, skipCards, skinPlan, skinConfig, skinShots, skinPoints, skinDrop, finalOf, STARTING, newCompetitionSettings, switchFormat, rememberSettings,
     LADDER_DAYS, LADDER_TARGET, LADDER_MAX, LADDER_CLOSE, newLadder, addDays, dueDate, isOverdue, ladderPoints, validLadderScore, openBetween, openChallengeOf,
     ladderAdd, ladderRemove, ladderTable, canChallenge, eligibleDefenders, issueChallenge, recordResult, cancelChallenge, deleteGame, editResult, newSeason };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BowlsEngine = api;

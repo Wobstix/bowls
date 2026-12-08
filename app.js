@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const E = window.BowlsEngine;
-  const VERSION = '0.8.4';
+  const VERSION = '0.9.0 (Skins)';
   const MODE_NAMES = { tabsin: 'Tabs-in', fixed: 'Fixed teams', cards: 'Draw cards' };
   const KEY = 'bowls.v1';
   const FORMAT_NAMES = { pairs: 'Pairs', trips: 'Trips', fours: 'Fours' };
@@ -213,6 +213,13 @@
         <div class="card">
           <div class="row">Games<div style="width:140px">${seg('rounds', [[1, '1'], [2, '2']])}</div></div>
           <div class="row">Ends per game<div class="stepper"><button data-act="ends" data-d="-1">−</button><b>${s.ends}</b><button data-act="ends" data-d="1">+</button></div></div>
+          <div class="row"><div class="main">Play skins<div class="sub">Extra points for winning each set of ends</div></div><button class="tog ${s.skins ? 'on' : ''}" data-act="tog" data-k="skins"></button></div>
+          ${s.skins ? (() => { const sc = E.skinConfig(s), n = sc.plan.length, last = sc.plan[n - 1], lastLen = last.to - last.from + 1;
+            const sizes = sc.plan.map(p => p.to - p.from + 1);
+            return `<div class="row">Ends per skin<div class="stepper"><button data-act="num" data-k="skinEnds" data-d="-1" data-min="1" data-max="${s.ends}">−</button><b>${Math.min(s.skinEnds, s.ends)}</b><button data-act="num" data-k="skinEnds" data-d="1" data-min="1" data-max="${s.ends}">+</button></div></div>
+            <p class="small" style="margin:4px 0 8px;font-weight:700">${n} skin${n > 1 ? 's' : ''}: ${sizes.length > 1 ? sizes.slice(0, -1).join(', ') + ' and ' + sizes[sizes.length - 1] : sizes[0]} end${sizes[sizes.length - 1] === 1 ? '' : 's'}</p>
+            <div class="row"><div class="main">Points per skin<div class="sub">Level skin: ${s.skinPts / 2} each</div></div><div class="stepper"><button data-act="num" data-k="skinPts" data-d="-1" data-min="0" data-max="10">−</button><b>${s.skinPts}</b><button data-act="num" data-k="skinPts" data-d="1" data-min="0" data-max="10">+</button></div></div>
+            ${sc.uneven ? `<div class="row"><div class="main">Points for the last skin<div class="sub">The last ${lastLen} end${lastLen > 1 ? 's' : ''} · level: ${s.lastSkinPts / 2} each</div></div><div class="stepper"><button data-act="num" data-k="lastSkinPts" data-d="-1" data-min="0" data-max="10">−</button><b>${s.lastSkinPts}</b><button data-act="num" data-k="lastSkinPts" data-d="1" data-min="0" data-max="10">+</button></div></div>` : ''}`; })() : ''}
         </div>
         <div class="card"><div class="lbl">Scoring &amp; prizes</div>
           <div class="row">Points for a win / draw<button class="tog ${s.bonusOn ? 'on' : ''}" data-act="tog" data-k="bonusOn"></button></div>
@@ -231,8 +238,9 @@
           render();
         },
         tog(el) { s[el.dataset.k] = !s[el.dataset.k]; render(); },
-        ends(el) { s.ends = Math.max(1, Math.min(30, s.ends + +el.dataset.d)); render(); },
-        bonus(el) { s.bonus = Math.max(2, Math.min(10, s.bonus + 2 * el.dataset.d)); render(); },
+        ends(el) { s.ends = Math.max(1, Math.min(30, s.ends + +el.dataset.d)); s.skinEnds = Math.min(s.skinEnds || 1, s.ends); render(); },
+        num(el) { const k = el.dataset.k; s[k] = Math.max(+el.dataset.min, Math.min(+el.dataset.max, (+s[k] || 0) + +el.dataset.d)); render(); },
+        bonus(el) { s.bonus = Math.max(1, Math.min(10, s.bonus + +el.dataset.d)); render(); },
         create() {
           if (!s.name.trim()) s.name = `${dayName()} ${FORMAT_NAMES[s.format]}`;
           const settings = Object.assign({}, s, { name: s.name.trim() });
@@ -255,15 +263,16 @@
       rinksInUse: c.rinks.length, rounds: c.settings.rounds });
   }
   function clearDraw(c) { c.draw = null; c.scores = {}; c.status = 'entries'; }
-  function hasScores(c) { return Object.values(c.scores || {}).some(g => (g || []).some(e => e && (Number.isInteger(e.f) || Number.isInteger(e.a)))); }
+  function hasScores(c) { return Object.values(c.scores || {}).some(g => (g || []).some(e => e && (Number.isInteger(e.f) || Number.isInteger(e.a) || (e.sk || []).some(x => x && (Number.isInteger(x.f) || Number.isInteger(x.a)))))); }
   function guardDrawn(c, fn) {
     if (!c.draw) { fn(); return; }
     confirmBox(`The draw has been made${hasScores(c) ? ' and scores entered' : ''}. Changing this clears the draw${hasScores(c) ? ' and all scores' : ''} so it can be made again.`, 'Change', () => { clearDraw(c); fn(); save(); render(); });
   }
   function winPts(c) { return c.settings.bonusOn ? c.settings.bonus : 0; }
+  const skinsOf = c => E.skinConfig(c.settings);
   function statusLabel(c) {
     if (!c.draw) return 'Entries';
-    const n = E.cardsEntered(c.draw.teams, c.scores || {}, c.settings.rounds);
+    const n = E.cardsEntered(c.draw.teams, c.scores || {}, c.settings.rounds, skinsOf(c));
     return n === c.draw.teams.length ? 'Finished' : hasScores(c) ? 'Scoring' : 'Drawn';
   }
 
@@ -271,7 +280,8 @@
     const s = c.settings;
     const tabs = [['entries', 'Entries'], ['rinks', 'Rinks'], ['draw', 'Draw'], ['cards', 'Cards'], ['scores', 'Scores'], ['results', 'Results']];
     const head = `<div class="tabs">${tabs.map(([k, l]) => `<button data-act="go" data-to="#comp/${c.id}/${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-    const sub = `${MODE_NAMES[s.mode]} · ${FORMAT_NAMES[s.format]} · ${s.rounds} × ${s.ends} ends${s.bonusOn ? ` · ${s.bonus} pts a win` : ''}`;
+    const sk = E.skinConfig(s);
+    const sub = `${MODE_NAMES[s.mode]} · ${FORMAT_NAMES[s.format]} · ${s.rounds} × ${s.ends} ends${s.bonusOn ? ` · ${s.bonus} pts a win` : ''}${sk ? ` · ${sk.plan.length} skins` : ''}`;
     const r = tab === 'rinks' ? rinksTab(c) : tab === 'draw' ? drawTab(c) : tab === 'cards' ? cardsTab(c) : tab === 'scores' ? scoresTab(c) : tab === 'results' ? resultsTab(c) : (s.mode === 'tabsin' ? tabsInEntries(c) : s.mode === 'cards' ? cardsEntries(c) : fixedEntries(c));
     r.title = s.name; r.sub = sub; r.back = '#home'; r.body = head + r.body;
     return r;
@@ -533,7 +543,7 @@
       return m.teams.slice().sort().map(id => {
         const t = d.teams.find(x => x.id === id);
         return { title: s.name, team: id, names: t.name, positions: pos, start: r,
-          winnersTo: d.table ? d.table[r].winnersTo : '', losersTo: d.table ? d.table[r].losersTo : '', rounds: s.rounds, showPoints: !!s.bonusOn };
+          winnersTo: d.table ? d.table[r].winnersTo : '', losersTo: d.table ? d.table[r].losersTo : '', rounds: s.rounds, showPoints: !!s.bonusOn, skins: skinsOf(c) };
       });
     });
   }
@@ -567,7 +577,7 @@
   const teamOrder = (a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   function warnText(c, w, me) {
     const other = w.teams.find(t => t !== me), g = w.game - 1, sc = c.scores || {};
-    const fmt = id => { const e = (sc[id] || [])[g]; return `${e.f}–${e.a}`; };
+    const fmt = id => { const e = (sc[id] || [])[g]; return e.sk ? e.sk.map(x => `${x.f}–${x.a}`).join(', ') : `${e.f}–${e.a}`; };
     return `Game ${w.game} doesn’t match Team ${other}’s card (${me}: ${fmt(me)}, ${other}: ${fmt(other)})`;
   }
   function scoresTab(c) {
@@ -577,11 +587,16 @@
     const val = (t, g, k) => { const e = (c.scores[t] || [])[g]; return e && Number.isInteger(e[k]) ? e[k] : ''; };
     const inp = (t, g, k) => `<td class="in g${g}"><input class="sc" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" enterkeyhint="next" autocomplete="off" data-t="${t}" data-g="${g}" data-k="${k}" value="${val(t, g, k)}" aria-label="Team ${t} game ${g + 1} ${k === 'f' ? 'for' : 'against'}"></td>`;
     const gname = ['First game', 'Second game'];
+    const sk = skinsOf(c), half = v => String(v).replace('.5', '½').replace(/^0½/, '½');
+    const gsum = (t, g) => { const e = (c.scores[t] || [])[g]; if (!sk || !E.gameDone(e, sk)) return '—';
+      const l = E.standingsFromCards([{ id: t }], { [t]: [e] }, 1, winPts(c), { skins: sk }).rows[0].rounds[0];
+      return `${l.for}–${l.against}<div class="ptsl">${half(l.points)} pts</div>`; };
     function refresh() {
-      const n = E.cardsEntered(c.draw.teams, c.scores, games), warns = E.checkCards(c.draw.round1, c.draw.table, c.scores);
+      const n = E.cardsEntered(c.draw.teams, c.scores, games, skinsOf(c)), warns = E.checkCards(c.draw.round1, c.draw.table, c.scores, skinsOf(c));
       document.querySelectorAll('tr.srow').forEach(r => {
         const t = r.dataset.t;
-        r.querySelector('.dn').textContent = E.cardsEntered([{ id: t }], c.scores, games) === 1 ? '✓' : '';
+        r.querySelector('.dn').textContent = E.cardsEntered([{ id: t }], c.scores, games, skinsOf(c)) === 1 ? '✓' : '';
+        if (sk) for (let g = 0; g < games; g++) { const td = r.querySelector('td.gs' + g); if (td) td.innerHTML = gsum(t, g); }
         for (let g = 0; g < games; g++) r.querySelectorAll('td.g' + g).forEach(td => td.classList.toggle('bad', warns.some(w => w.game === g + 1 && w.teams.includes(t))));
       });
       $('#swarns').innerHTML = warns.length ? `<div class="msg error">${warns.map(w => `⚠ ${esc(warnText(c, w, w.teams[0]))}`).join('<br>')}</div>` : '';
@@ -590,7 +605,15 @@
     }
     return {
       keepScroll: true,
-      body: `
+      body: sk ? `
+        <table class="sheet-t skins ${games === 1 ? 'one' : ''}">
+          <colgroup><col class="c-tm">${'<col class="c-gs">'.repeat(games)}<col class="c-dn"></colgroup>
+          <thead><tr class="h1"><th rowspan="2" class="tm">Team</th>${Array.from({ length: games }, (_, g) => `<th class="gh">${gname[g]}</th>`).join('')}<th rowspan="2" class="dn">Done</th></tr>
+          <tr class="h2">${Array.from({ length: games }, () => '<th>Shots · points</th>').join('')}</tr></thead>
+          <tbody>${teams.map(t => `<tr class="srow" data-t="${t.id}"><td class="tm" data-act="names" data-t="${t.id}">${t.id}</td>${Array.from({ length: games }, (_, g) => `<td class="gs gs${g} g${g}" data-act="names" data-t="${t.id}">${gsum(t.id, g)}</td>`).join('')}<td class="dn"></td></tr>`).join('')}</tbody>
+        </table>
+        <p class="small muted">Tap a team to open its card. Type the running score at the end of each skin, as written down the card.</p>
+        <div id="swarns" style="margin-top:12px"></div>` : `
         <table class="sheet-t ${games === 1 ? 'one' : ''}">
           <colgroup><col class="c-tm">${'<col class="c-sc">'.repeat(2 * games)}<col class="c-dn"></colgroup>
           <thead><tr class="h1"><th rowspan="2" class="tm">Team</th>${Array.from({ length: games }, (_, g) => `<th colspan="2" class="gh">${gname[g]}</th>`).join('')}<th rowspan="2" class="dn">Done</th></tr>
@@ -606,12 +629,55 @@
         document.querySelectorAll('.sheet-t tr.h2 th').forEach(th => th.style.top = (top + h1.offsetHeight) + 'px');
         const all = [...document.querySelectorAll('input.sc')];
         // names of the team you are working on, shown in a line under its row
-        const cols = 2 + 2 * games;
+        const cols = sk ? 2 + games : 2 + 2 * games;
         const cardsMode = c.settings.mode === 'cards', pool = c.cardTeams || [];
-        const firstScore = t => document.querySelector(`input.sc[data-t="${t}"][data-g="0"][data-k="f"]`);
+        const firstScore = t => sk ? document.querySelector(`tr.namesrow input.skin`) : document.querySelector(`input.sc[data-t="${t}"][data-g="0"][data-k="f"]`);
+        // Skins: the card for one team, opened under its row
+        const nextTeam = t => { const i = teams.findIndex(x => x.id === t); return teams[i + 1] ? teams[i + 1].id : null; };
+        const fillSkins = (tr, t) => {
+          const box = tr.querySelector('.skarea'); if (!box) return;
+          const v = (g, i, k) => { const e = (c.scores[t] || [])[g]; const x = e && e.sk && e.sk[i]; return x && Number.isInteger(x[k]) ? x[k] : ''; };
+          box.innerHTML = Array.from({ length: games }, (_, g) => `<div class="skgame"><div class="skhead">${gname[g]}</div>
+            <table class="sktab"><tr><th>Skin</th><th>For</th><th>Against</th><th>Pts</th></tr>
+            ${sk.plan.map((p, i) => `<tr><td class="skl">${i + 1}<span>ends ${p.from === p.to ? p.from : p.from + '–' + p.to}</span></td>
+              <td><input class="skin" type="text" inputmode="numeric" maxlength="2" enterkeyhint="next" autocomplete="off" data-g="${g}" data-i="${i}" data-k="f" value="${v(g, i, 'f')}" aria-label="${gname[g]} skin ${i + 1} for"></td>
+              <td><input class="skin" type="text" inputmode="numeric" maxlength="2" enterkeyhint="next" autocomplete="off" data-g="${g}" data-i="${i}" data-k="a" value="${v(g, i, 'a')}" aria-label="${gname[g]} skin ${i + 1} against"></td>
+              <td class="skp" data-g="${g}" data-i="${i}"></td></tr>`).join('')}</table>
+            <div class="sksum" data-g="${g}"></div></div>`).join('');
+          const upd = () => {
+            for (let g = 0; g < games; g++) {
+              const e = (c.scores[t] || [])[g], pts = e ? E.skinPoints(e, sk) : null, drop = E.skinDrop(e, sk);
+              box.querySelectorAll(`td.skp[data-g="${g}"]`).forEach(td => { const i = +td.dataset.i; td.textContent = pts ? half(pts[i]) : ''; });
+              box.querySelectorAll(`input.skin[data-g="${g}"]`).forEach(inp => inp.parentElement.classList.toggle('bad', drop >= 0 && +inp.dataset.i === drop));
+              const sum = box.querySelector(`.sksum[data-g="${g}"]`);
+              if (drop >= 0) sum.innerHTML = `<b class="err">Skin ${drop + 1}: the running score can’t be lower than the skin before.</b>`;
+              else if (E.gameDone(e, sk)) { const l = E.standingsFromCards([{ id: t }], { [t]: [e] }, 1, winPts(c), { skins: sk }).rows[0].rounds[0];
+                sum.innerHTML = `Shots ${l.for}–${l.against} · skins ${half(l.skinPoints)}${winPts(c) ? ` + ${l.drawn ? 'draw' : l.won ? 'win' : 'loss'} ${half(l.winPoints)}` : ''} = <b>${half(l.points)} pts</b>`; }
+              else sum.textContent = '';
+            }
+          };
+          const ins = [...box.querySelectorAll('input.skin')];
+          ins.forEach((el, i) => {
+            el.addEventListener('input', () => {
+              el.value = el.value.replace(/\D/g, '').slice(0, 2);
+              const g = +el.dataset.g, si = +el.dataset.i, k = el.dataset.k;
+              const arr = c.scores[t] = c.scores[t] || []; const e = arr[g] = arr[g] || {}; e.sk = e.sk || [];
+              e.sk[si] = e.sk[si] || {}; e.sk[si][k] = el.value === '' ? null : parseInt(el.value, 10);
+              const lastS = e.sk[sk.plan.length - 1] || {}; e.f = Number.isInteger(lastS.f) ? lastS.f : null; e.a = Number.isInteger(lastS.a) ? lastS.a : null;
+              c.status = statusLabel(c).toLowerCase(); save(); upd(); refresh();
+            });
+            el.addEventListener('focus', () => el.select());
+            el.addEventListener('keydown', ev => {
+              if (ev.key !== 'Enter') return; ev.preventDefault();
+              if (ins[i + 1]) { ins[i + 1].focus(); return; }
+              const nt = nextTeam(t); if (nt) { if (cardsMode) focusNames(nt); else { showNames(nt); const f = firstScore(nt); if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); } } } else el.blur();
+            });
+          });
+          upd();
+        };
         // Draw cards: the line under the row links the card to a team from the list, or takes typed names
         const fillNames = (tr, t) => {
-          const dt = c.draw.teams.find(x => x.id === t), td = tr.querySelector('td');
+          const dt = c.draw.teams.find(x => x.id === t), td = tr.querySelector('.nmarea') || tr.querySelector('td');
           const used = new Set(c.draw.teams.filter(x => Number.isInteger(x.link)).map(x => x.link));
           const free = pool.map((p, i) => ({ i, name: p.name })).filter(p => !used.has(p.i));
           if (Number.isInteger(dt.link)) {
@@ -637,7 +703,11 @@
           const row = document.querySelector(`tr.srow[data-t="${t}"]`); if (!row) return;
           const team = teams.find(x => x.id === t);
           row.classList.add('cur');
-          if (cardsMode) {
+          if (sk) {
+            row.insertAdjacentHTML('afterend', `<tr class="namesrow skrow" data-t="${t}"><td colspan="${cols}"><div class="nmarea">${cardsMode ? '' : `Team ${t}: ${esc(team.name)}`}</div><div class="skarea"></div></td></tr>`);
+            if (cardsMode) fillNames(row.nextElementSibling, t);
+            fillSkins(row.nextElementSibling, t);
+          } else if (cardsMode) {
             row.insertAdjacentHTML('afterend', `<tr class="namesrow" data-t="${t}"><td colspan="${cols}"></td></tr>`);
             fillNames(row.nextElementSibling, t);
           } else row.insertAdjacentHTML('afterend', `<tr class="namesrow" data-t="${t}"><td colspan="${cols}">Team ${t}: ${esc(team.name)}</td></tr>`);
@@ -652,7 +722,10 @@
           if (document.activeElement) document.activeElement.blur();
           if (tr) tr.scrollIntoView({ block: 'center' });
         };
-        screen.actions = Object.assign(screen.actions || {}, { names(el) { if (cardsMode) focusNames(el.dataset.t); else showNames(el.dataset.t); } });
+        screen.actions = Object.assign(screen.actions || {}, { names(el) {
+          if (cardsMode) focusNames(el.dataset.t);
+          else { showNames(el.dataset.t); if (sk) { const f = [...document.querySelectorAll('tr.namesrow input.skin')].find(x => x.value === '') || firstScore(el.dataset.t); if (f) f.focus(); } }
+        } });
         all.forEach((el, i) => {
           el.addEventListener('input', () => {
             el.value = el.value.replace(/\D/g, '').slice(0, 2);
@@ -678,8 +751,8 @@
   // ---------- Results ----------
   function resultsData(c) {
     const s = c.settings, teams = c.draw.teams, wp = winPts(c);
-    const st = E.standingsFromCards(teams, c.scores || {}, s.rounds, wp, { booby: s.booby });
-    const n = E.cardsEntered(teams, c.scores || {}, s.rounds), warns = E.checkCards(c.draw.round1, c.draw.table, c.scores || {});
+    const st = E.standingsFromCards(teams, c.scores || {}, s.rounds, wp, { booby: s.booby, skins: skinsOf(c) });
+    const n = E.cardsEntered(teams, c.scores || {}, s.rounds, skinsOf(c)), warns = E.checkCards(c.draw.round1, c.draw.table, c.scores || {}, skinsOf(c));
     const name = id => (teams.find(t => t.id === id) || {}).name || '';
     return { st, n, warns, wp, name, total: teams.length };
   }

@@ -371,6 +371,39 @@ suite('Round 2 table, move to the other green', 'All table rules still hold; tea
   }
 });
 
+suite('Skins', 'Ends split into skins (left-over ends form a last, shorter skin); each skin won gets its points, a level skin is shared; points = skins + win points, then shot difference; cards must mirror skin by skin', check => {
+  check(JSON.stringify(E.skinPlan(16, 6).map(p => p.to - p.from + 1)) === '[6,6,4]', '16 ends, 6 per skin: 6, 6, 4');
+  check(JSON.stringify(E.skinPlan(21, 7).map(p => p.to - p.from + 1)) === '[7,7,7]', '21 ends, 7 per skin');
+  check(JSON.stringify(E.skinPlan(10, 3).map(p => p.to - p.from + 1)) === '[3,3,3,1]', '10 ends, 3 per skin');
+  const sc = E.skinConfig({ ends: 10, skins: true, skinEnds: 3, skinPts: 2, lastSkinPts: 1 });
+  check(JSON.stringify(sc.values) === '[2,2,2,1]', 'last short skin has its own points');
+  check(E.skinConfig({ ends: 21, skins: true, skinEnds: 7, skinPts: 2, lastSkinPts: 1 }).values.join() === '2,2,2', 'even split: no short skin');
+  // Brenton's example
+  const A = { sk: [{ f: 4, a: 3 }, { f: 8, a: 6 }, { f: 12, a: 9 }, { f: 12, a: 9 }] }, B = { sk: [{ f: 3, a: 4 }, { f: 6, a: 8 }, { f: 9, a: 12 }, { f: 9, a: 12 }] };
+  const st = E.standingsFromCards([{ id: 'A' }, { id: 'B' }], { A: [A], B: [B] }, 1, 3, { skins: sc });
+  const a = st.rows.find(r => r.team === 'A'), b = st.rows.find(r => r.team === 'B');
+  check(a.points === 9.5 && a.score === 3 && b.points === 0.5 && b.score === -3, 'A 9.5 +3, B 0.5 -3');
+  // random games: points add up, running totals that go down are refused, mirrored cards pass the check
+  for (let k = 0; k < 3000; k++) {
+    const ends = R(3, 21), per = R(1, ends), cfg = { ends, skins: true, skinEnds: per, skinPts: R(0, 4), lastSkinPts: R(0, 3) }, c = E.skinConfig(cfg);
+    let f = 0, ag = 0; const x = { sk: [] }, y = { sk: [] }, sh = [];
+    c.plan.forEach(() => { const df = R(0, 6), da = R(0, 6); f += df; ag += da; sh.push([df, da]); x.sk.push({ f, a: ag }); y.sk.push({ f: ag, a: f }); });
+    const wp = R(0, 4), lx = E.standingsFromCards([{ id: 'X' }, { id: 'Y' }], { X: [x], Y: [y] }, 1, wp, { skins: c });
+    const X = lx.rows.find(r => r.team === 'X'), Y = lx.rows.find(r => r.team === 'Y');
+    let ex = 0, ey = 0; sh.forEach(([p, q], i) => { const v = c.values[i]; if (p > q) ex += v; else if (q > p) ey += v; else { ex += v / 2; ey += v / 2; } });
+    const wx = f > ag ? wp : f === ag ? wp / 2 : 0, wy = ag > f ? wp : f === ag ? wp / 2 : 0;
+    check(Math.abs(X.points - (ex + wx)) < 1e-9 && Math.abs(Y.points - (ey + wy)) < 1e-9, 'points = skins + win');
+    check(X.score === f - ag && X.for === f && X.against === ag, 'shots and difference from the final running score');
+    const total = c.values.reduce((p, q) => p + q, 0) + wp; check(Math.abs(X.points + Y.points - total) < 1e-9, 'every point handed out once');
+    check(E.checkCards([{ rink: 'A1', teams: ['X', 'Y'] }], null, { X: [x], Y: [y] }, c).length === 0, 'mirrored cards agree');
+    if (c.plan.length > 1) {
+      const bad = JSON.parse(JSON.stringify(x)); bad.sk[1].f = bad.sk[0].f - 1;
+      if (bad.sk[0].f > 0) check(!E.gameDone(bad, c) && E.skinDrop(bad, c) === 1, 'running score going down is refused');
+      const yb = JSON.parse(JSON.stringify(y)); yb.sk[0].a += 1; if (yb.sk[1].a >= yb.sk[0].a) check(E.checkCards([{ rink: 'A1', teams: ['X', 'Y'] }], null, { X: [x], Y: [yb] }, c).length === 1, 'skin mismatch flagged');
+    }
+  }
+});
+
 suite('Prize clash note', 'Prizes are awarded as normal; when the best last-game team also won Winners or Runners-up, the next best last-game team without either prize is named', check => {
   const rng = E.makeRng(4242);
   let clashes = 0;

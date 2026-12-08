@@ -148,3 +148,23 @@ a.btn{display:block}
 .lres.sel>.row{border-bottom:0;padding-left:10px;padding-right:10px}
 .lres.sel .lresact{display:flex}
 .lscore select{font-size:15px;padding:8px 6px}
+.sheet-t col.c-gs{width:35%}
+.sheet-t.one col.c-gs{width:70%}
+.sheet-t td.gs{font-size:21px;font-weight:700;padding:6px 2px;cursor:pointer}
+.sheet-t td.gs .ptsl{font-size:14px;font-weight:700;color:var(--green)}
+.sheet-t tr.skrow td{background:var(--ok-bg);color:#000;padding:8px}
+.sheet-t tr.skrow .nmarea{background:var(--green);color:#fff;border-radius:8px;padding:7px 10px;font-weight:700;margin-bottom:8px}
+.sheet-t tr.skrow .nmarea:empty{display:none}
+.skgame{margin-bottom:10px}
+.skhead{font-weight:800;font-size:16px;margin:2px 0 4px;text-align:left}
+.sheet-t .sktab{width:100%;border-collapse:collapse;font-size:16px;background:#fff;border:1.5px solid #000}
+.sheet-t tr.skrow .sktab th{position:static!important;font-size:13px;padding:4px;border-bottom:1.5px solid #000;text-align:center}
+.sheet-t tr.skrow .sktab td{border-top:1px dotted #555;border-right:1px dotted #555;padding:0;text-align:center;background:#fff;color:#000;font-size:16px}
+.sheet-t tr.skrow .sktab td.skl{font-weight:800;font-size:17px;padding:4px 6px;text-align:left;white-space:nowrap}
+.sheet-t tr.skrow .sktab td.skl span{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+.sheet-t tr.skrow .sktab td.skp{font-weight:800;color:var(--green);font-size:18px;width:15%}
+.sheet-t tr.skrow .sktab input.skin{width:100%;border:0;background:transparent;font-size:22px;font-weight:700;text-align:center;padding:8px 0;color:#000}
+.sheet-t tr.skrow .sktab input.skin:focus{outline:3px solid var(--green);outline-offset:-3px;background:#e3f2e8}
+.sheet-t tr.skrow .sktab td.bad{background:#fde8e6}
+.sksum{font-size:15px;text-align:left;margin-top:4px}
+.sksum .err{color:var(--err)}
