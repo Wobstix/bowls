@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const E = window.BowlsEngine;
-  const VERSION = '0.9.0 (Skins)';
+  const VERSION = '0.9.1';
   const MODE_NAMES = { tabsin: 'Tabs-in', fixed: 'Fixed teams', cards: 'Draw cards' };
   const KEY = 'bowls.v1';
   const FORMAT_NAMES = { pairs: 'Pairs', trips: 'Trips', fours: 'Fours' };
@@ -144,7 +144,7 @@
           const names = d.greens.map(g => g.name);
           if (names.some(n => !n || /\d$/.test(n))) { toast('Each green needs a name that does not end in a number'); return; }
           if (new Set(names).size !== names.length) { toast('Two greens have the same name'); return; }
-          state.club = { name: d.name.trim(), greens: d.greens, secondGame: d.secondGame === 'same' ? 'same' : 'other' }; save(); setupDraft = null; toast('Saved'); go('#home');
+          state.club = { name: d.name.trim(), greens: d.greens, secondGame: d.secondGame === 'same' ? 'same' : 'other' }; save(); setupDraft = null; toast('Saved'); go('#home'); setTimeout(regCheck, 400);
         },
       },
     };
@@ -1031,7 +1031,8 @@
   }
 
   // ---------- About ----------
-  const CONTACT = 'WobstixApps@proton.me';
+  const CONTACT = 'robmolliere@proton.me';
+  const GROUP_URL = 'https://chat.whatsapp.com/F4jWmIMxH0SJgMOU5loEgI';
   function aboutScreen() {
     const subject = encodeURIComponent('Bowls Competition Manager – suggestion');
     const body = encodeURIComponent(`App version: ${VERSION}\nClub: ${state.club ? state.club.name : ''}\nPhone: ${navigator.userAgent.includes('iPhone') ? 'iPhone' : navigator.userAgent.includes('Android') ? 'Android' : 'other'}\n\nYour suggestion or problem:\n`);
@@ -1052,8 +1053,13 @@
           <a class="btn" href="mailto:${CONTACT}?subject=${subject}&body=${body}" style="text-decoration:none">Suggest a change / report a problem</a>
           <p class="small muted" style="margin-bottom:0">Or email <b>${CONTACT}</b></p>
         </div>
+        <div class="card"><div class="lbl">WhatsApp group</div>
+          <p class="small" style="margin-top:0">Join the <b>Bowls Management App</b> group for help, questions and ideas from other clubs using the app.</p>
+          <a class="btn alt" href="${GROUP_URL}" target="_blank" rel="noopener" style="text-decoration:none">Join the WhatsApp group</a>
+          <p class="small muted" style="margin-bottom:0">Members of a WhatsApp group can see each other’s phone numbers.</p>
+        </div>
         <div class="card"><div class="lbl">Your information</div>
-          <p class="small" style="margin:0">Everything you enter stays on this phone. The app has no accounts and sends nothing anywhere unless you share a backup, skip cards or results yourself.</p>
+          <p class="small" style="margin:0">Everything you enter stays on this phone. The only thing the app sends is your <b>club’s name</b>, once (and again if you rename the club), so that Wobstix has a record of the clubs using it. Nothing else is sent unless you share a backup, skip cards or results yourself.</p>
         </div>`,
     };
   }
@@ -1078,7 +1084,7 @@
             let data; try { data = JSON.parse(rd.result); } catch (err) { toast('That file is not a backup'); return; }
             if (!data || data.app !== 'bowls' || !data.state || !data.state.club) { toast('That file is not a Bowls backup'); return; }
             confirmBox(`Replace this app's club set-up, members and competitions with the backup of “${data.state.club.name}” (${fmtDate(data.saved)})? Nothing else on the phone is affected.`, 'Replace', () => {
-              state = Object.assign(blank(), data.state); if (!state.ladder) state.ladder = E.newLadder(); save(); toast('Backup restored'); go('#home');
+              state = Object.assign(blank(), data.state); if (!state.ladder) state.ladder = E.newLadder(); save(); toast('Backup restored'); go('#home'); setTimeout(regCheck, 400);
             });
           };
           rd.readAsText(f);
@@ -1098,7 +1104,36 @@
     };
   }
 
+  // ---------- Registration ----------
+  // The club's name is sent once (and again if it is renamed) to the app maker's own Google script,
+  // which emails it and keeps a list. Nothing else is sent. Offline phones send it when next online.
+  const REG_URL = '';
+  function regRid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }
+  function regCheck() {
+    if (!state.club || !state.club.name) return;
+    state.reg = state.reg || { id: regRid() };
+    const name = state.club.name;
+    if (state.reg.club === name) { regSend(); return; }
+    const prev = state.reg.club || '';
+    state.reg.club = name; state.reg.pending = { club: name, previous: prev, date: new Date().toISOString() }; save();
+    const d = dialog(`<h3 style="margin:0 0 10px">${prev ? 'Club name changed' : 'Welcome'}</h3>
+      <p style="margin:0 0 14px">Your club name, <b>${esc(name)}</b>, will be added to the Bowls Competition Manager records for registration purposes only. Nothing else you enter leaves this phone.</p>
+      <button class="btn" data-x>OK</button>`);
+    d.querySelector('[data-x]').onclick = () => d.close();
+    regSend();
+  }
+  let regBusy = false;
+  function regSend() {
+    const r = state.reg; if (!REG_URL || !r || !r.pending || regBusy || navigator.onLine === false) return;
+    regBusy = true;
+    fetch(REG_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ id: r.id, version: VERSION }, r.pending)) })
+      .then(res => { if (res.ok || res.type === 'opaque' || res.type === 'opaqueredirect') { if (state.reg.pending && state.reg.pending.club === r.pending.club) { delete state.reg.pending; save(); } } })
+      .catch(() => {}).finally(() => { regBusy = false; });
+  }
+  window.addEventListener('online', regSend);
+
   // ---------- Start ----------
-  load(); render();
+  load(); render(); setTimeout(regCheck, 800);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
