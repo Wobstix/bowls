@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const E = window.BowlsEngine;
-  const VERSION = '0.9.1';
+  const VERSION = '0.9.2';
   const MODE_NAMES = { tabsin: 'Tabs-in', fixed: 'Fixed teams', cards: 'Draw cards' };
   const KEY = 'bowls.v1';
   const FORMAT_NAMES = { pairs: 'Pairs', trips: 'Trips', fours: 'Fours' };
@@ -1055,12 +1055,26 @@
         </div>
         <div class="card"><div class="lbl">WhatsApp group</div>
           <p class="small" style="margin-top:0">Join the <b>Bowls Management App</b> group for help, questions and ideas from other clubs using the app.</p>
-          <a class="btn alt" href="${GROUP_URL}" target="_blank" rel="noopener" style="text-decoration:none">Join the WhatsApp group</a>
-          <p class="small muted" style="margin-bottom:0">Members of a WhatsApp group can see each other’s phone numbers.</p>
+          <button class="btn alt" data-act="joingroup">Join the WhatsApp group</button>
+          <p class="small muted" style="margin-bottom:0">When you join, please say hello with your club name. Members of a WhatsApp group can see each other’s phone numbers.</p>
         </div>
         <div class="card"><div class="lbl">Your information</div>
           <p class="small" style="margin:0">Everything you enter stays on this phone. The only thing the app sends is your <b>club’s name</b>, once (and again if you rename the club), so that Wobstix has a record of the clubs using it. Nothing else is sent unless you share a backup, skip cards or results yourself.</p>
         </div>`,
+      actions: {
+        joingroup() {
+          const club = state.club && state.club.name ? state.club.name : '';
+          const intro = club ? `Hi everyone – ${club} here, using the Bowls Competition Manager.` : 'Hi everyone – a new club here, using the Bowls Competition Manager.';
+          try { if (navigator.clipboard) navigator.clipboard.writeText(intro).catch(() => {}); } catch (e) {}
+          const d = dialog(`<h3 style="margin:0 0 10px">Join the WhatsApp group</h3>
+            <p style="margin:0 0 8px">Your introduction has been copied. Once you’ve joined, <b>paste it in the group</b> so others know which club you’re from:</p>
+            <div class="card" style="margin:0 0 12px;font-weight:600">${esc(intro)}</div>
+            <a class="btn" href="${GROUP_URL}" target="_blank" rel="noopener" style="text-decoration:none" data-go>Open WhatsApp</a>
+            <button class="btn alt" data-x>Cancel</button>`);
+          d.querySelector('[data-x]').onclick = () => d.close();
+          d.querySelector('[data-go]').onclick = () => setTimeout(() => d.close(), 300);
+        },
+      },
     };
   }
 
